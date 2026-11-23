@@ -150,7 +150,7 @@ export async function getQualifiedProperty(facilityURN, region, categoryName, pr
       console.groupEnd();
     }
 
-    // In V3 a user-defined property (`z` family) only exists in the default model
+    // In V3 the values of a user-defined property (`z` family) can only be written in the default model
     if (userDefinedIn.length > 0) {
       const outsideDefault = userDefinedIn.filter(entry => !entry.isDefault);
 
@@ -158,8 +158,9 @@ export async function getQualifiedProperty(facilityURN, region, categoryName, pr
         console.log(`✔ [${categoryName} | ${propName}] is a user-defined (family '${ColumnFamilies.DtProperties}') property and only exists in the default model.`);
       } else {
         console.warn(
-          `WARNING: user-defined property [${categoryName} | ${propName}] also exists in ${outsideDefault.length} BIM model(s): ` +
-          outsideDefault.map(entry => entry.model).join(', ') + '. In V3 it should only exist in the default model.'
+          `NOTE: user-defined property [${categoryName} | ${propName}] is also defined in the schema of ${outsideDefault.length} BIM model(s): ` +
+          outsideDefault.map(entry => entry.model).join(', ') + '. Each model has its own id for it. In V3 values can only be written in the default model; ' +
+          'whether the other definitions are intended is an open question (docs/edge-case-results.md, finding 6).'
         );
       }
     }

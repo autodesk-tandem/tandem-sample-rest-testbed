@@ -19,6 +19,8 @@ The problems are in what the server accepts without question, and in two places 
 2. **Making an asset from a BIM element does not move the streams hosted on it**, so the asset shows no connection.
 3. **Overrides on a BIM element and on its asset drift apart**, so one wall can show two names or two categories.
 
+One more point is a question for the engineering team, not a defect: finding 6, a user-defined property that is defined in the schema of every model, not only the default model.
+
 ### Findings
 
 | # | Finding | Impact | Reachable from the Tandem app | Evidence | Details |
@@ -28,6 +30,7 @@ The problems are in what the server accepts without question, and in two places 
 | 3 | Overrides are accepted on BIM elements, and are not synced with the asset made from it | Medium: one wall, two names or categories | Likely: the BIM element's panel shows the same editable fields (not tested from the app) | *Tested* through the API for Name and Tandem Category | [Section 3](#3-read-only-column-with-or-without--override), runs 3.3 to 3.6 |
 | 4 | `/v1` retargeting looks up a `z:` id without checking its family | Medium: a write could land on another property | No, REST `/v1` only | *Tested* (safe failure), *Assumed* (wrong write) | [Section 2](#2-user-defined-property-without-asset-check), run 2.7 |
 | 5 | No value checks: ticket columns on any element, dates not validated, Priority list not enforced | Low to medium: junk data the app displays as real | No, the app's controls send valid values | *Tested* | [Section 1](#1-ticket-columns-on-a-non-ticket-element), runs 1.1 to 1.6 |
+| 6 | A user-defined property is defined in the schema of every model of the facility, each time under a different `z:` id | Unknown: question for engineering | Yes, it happens when a template is applied | *Tested* (schemas), *Code* (cause) | [Section 5](#5-where-a-user-defined-property-is-defined), run 5.1 |
 
 ### 1. A cleared override hides the original value
 
@@ -71,6 +74,15 @@ The problems are in what the server accepts without question, and in two places 
 - Dates are not validated at all: `baddate` and `9090-88-77` are both stored.
 - Priority is not checked against its list (Trivial to Critical). An unknown value becomes its own group in the Tickets panel, with a generated colour that can look urgent (red).
 
+### 6. A user-defined property is defined in every model's schema
+
+- **What happens:** a user-defined property, for example `JMA Test | Param A`, appears in the schema of the default model **and of every BIM model** of the facility. Each model gives it its own short id: `z:Fw` in the default model, and `z:tgc`, `z:_wM` and `z:jAc` in the three BIM models of the test facility. They are four separate definitions of one property.
+- **Likely cause:** applying a template (parameter set) writes its parameters to every model of the facility. `ApplyParameterSet` loops over all the models of the twin (`op-pset.go`, `addOrHidePsetToModels`), and has no V3-specific branch. *Code*.
+- **Why it is a question:** in V3 the values of user-defined properties can only be written in the default model (`/v3/mutate` refuses them elsewhere, runs 2.1 to 2.3). The definitions in the BIM models' schemas can therefore never be filled through `/v3`. The testbed's own check, written from the V3 rule, flags them with a warning.
+- **Where it shows:** it explains the id mismatch of runs 2.2 and 2.7, where `z:Fw` is not a property of the BIM model. It also bears on finding 4: the `/v1` remap looks up a `z:` id by its short name, and short names mean different things in different schemas.
+- **Question for engineering:** is it intended that a user-defined property is defined in the schema of every model, or only in the default model's? If it is intended, which readers depend on the BIM models' copies (the Tandem app, the SDK, exports)? If not, should applying a template in V3 write to the default model only?
+- **Not checked:** whether any element of a BIM model holds a value under these ids, for example written before a facility was upgraded to V3.
+
 ### What works
 
 - **`z:` properties on `/v3`:** refused on element types that cannot hold them, and outside the default model, each with a clear 400. `/v1` refuses them on a BIM element with no asset. Runs 2.1 to 2.5.
@@ -87,6 +99,7 @@ The problems are in what the server accepts without question, and in two places 
 
 - Other references to a BIM element that becomes an asset, beyond the stream host (finding 2).
 - The empty-override effect on Classification, Uniformat Class and Level (finding 1).
+- Whether any BIM-model element holds a value for the user-defined ids of the BIM models' schemas (finding 6).
 - Deleting an asset. `x:ha` on the BIM element would most likely keep pointing at it, which blocks a new makeAssets. *Assumed*.
 - `?v3=false` on a V3 facility.
 - `skipOverrideCheck`: out of scope, as the team considers it a private API.
@@ -822,3 +835,39 @@ So run 4.1 is not a bug on its own: it is a state the upgrade also produces. The
 - The V2 to V3 upgrade does this split correctly: it retargets every reference to a split BIM element onto its asset (`fixExDbKey` with `bimElm2Asset`, `schemaUpgrade.go`). makeAssets (`op-make-assets-v3.go`) does the same split at runtime without that step.
 - The same gap is likely for every other reference to the BIM element from the default model, not only stream hosts, since the upgrade retargets them all. *Assumed*, not tested.
 - Possible fixes, for the team to decide: retarget the references in makeAssets as the upgrade does, or have every client (Tandem app, SDK, REST) resolve a BIM element to its asset when writing a host, and refuse a BIM element that has one. The first fixes existing data too; the second does not cover hosts written before the element became an asset.
+
+---
+
+## 5. Where a user-defined property is defined
+
+Reads the schema of every model of the facility for one user-defined property, with the **GET Qualified Property Def** stub (Property Stubs). Nothing is written.
+
+### Run 5.1: one user-defined property across the models of a facility
+
+**Options**
+
+| Option | Value |
+|---|---|
+| Category | `JMA Test` |
+| Property | `Param A` |
+| Facility | The V3 test facility, with the default model and three BIM models |
+| Stub | GET Qualified Property Def (reads `/modeldata/{model}/schema` of each model) |
+
+**Observed**
+
+| Model | Model URN | Qualified id |
+|---|---|---|
+| Default model | `urn:adsk.dtm:TcuvzHngQluWlUvFOOnBLw` | `z:Fw` |
+| R21 Mill Building - Arch.rvt | `urn:adsk.dtm:xE3IKeb9QHm_SsreErTYqA` | `z:tgc` |
+| R21 Mill Building - Elec.rvt | `urn:adsk.dtm:HTxxCYjBRx-NEZ-BiufwmA` | `z:_wM` |
+| R21 Mill Building - Mech.rvt | `urn:adsk.dtm:BbFeh4GmSQyJNUW1vnFOlA` | `z:jAc` |
+
+- In all four schemas the entry has family `z`, name `Param A` and category `JMA Test`. Only the short id (the column) differs.
+- The stub ended with a warning: the property "also exists in 3 BIM model(s)", and "In V3 it should only exist in the default model". That sentence is our assumption from the V3 write rule, not a statement from the server.
+
+**What this means**
+
+- The server holds one definition of the property per model, with one id per model. Ids are only meaningful in the schema of the model they come from. *Tested*.
+- A value written in the default model uses `z:Fw`. The BIM models' ids (`z:tgc`, `z:_wM`, `z:jAc`) cannot be written through `/v3`, so in V3 those three definitions look unused. Unused, not proven: no value was looked for (see Not covered yet).
+- The cause is most likely the template step, which writes to every model (see finding 6). *Code*.
+- Whether this is intended is for engineering to say. The question is in finding 6.
