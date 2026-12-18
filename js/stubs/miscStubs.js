@@ -63,6 +63,35 @@ export async function getFacilitiesForUser(userID) {
   }
 }
 
+/**
+ * Get all facilities and groups of the current user in one call
+ */
+export async function getMyResources() {
+  console.group("STUB: getMyResources()");
+
+  const requestPath = `${tandemBaseURL}/users/@me/resources`;
+  console.log("Request:", requestPath);
+
+  try {
+    const response = await fetch(requestPath, makeRequestOptionsGET());
+
+    if (!response.ok) {
+      console.error(`HTTP ${response.status}: ${response.statusText}`);
+      console.groupEnd();
+      return null;
+    }
+    const result = await response.json();
+    console.log("Result from Tandem DB Server -->", result);
+    console.log(`Facilities (twins): ${result.twins?.length ?? 0}, Groups: ${result.groups?.length ?? 0}`);
+    console.groupEnd();
+    return result;
+  } catch (error) {
+    console.error('Error:', error);
+    console.groupEnd();
+    return null;
+  }
+}
+
 async function lookupModelElements(modelId, region, keys) {
   const payload = JSON.stringify({
     includeHistory: false,
