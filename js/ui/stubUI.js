@@ -1905,6 +1905,11 @@ export async function renderStubs(container, facilityURN, region) {
       }
     },
     {
+      label: 'GET My Resources (@me)',
+      hasInput: false,
+      action: () => miscStubs.getMyResources()
+    },
+    {
       label: 'Lookup Elements',
       hasInput: true,
       inputConfig: {
